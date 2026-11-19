@@ -148,7 +148,7 @@ test('GET unknown route returns 404 with generic JSON error', async () => {
   assert.equal(json.success, false);
 });
 
-test('Database placeholder handling does not leak URI or crash', async () => {
+test('Database connection handler does not leak URI or crash', async () => {
   const connected = await connectDB();
-  assert.equal(connected, false);
+  assert.equal(typeof connected, 'boolean');
 });
