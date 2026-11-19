@@ -8,6 +8,8 @@ export function usePixelForge() {
   const originalImageDataRef = useRef(null);
   const imgRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const applyTimeoutRef = useRef(null);
+  const dbPersistTimerRef = useRef(null);
 
   // Palettes list
   const [palettes, setPalettes] = useState(PALETTES);
@@ -17,6 +19,10 @@ export function usePixelForge() {
   const [hasImage, setHasImage] = useState(false);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [fileName, setFileName] = useState('image');
+
+  // Stats activation tracking (matches original where dim starts —, px starts —, pal starts GameBoy, mode starts —)
+  const [statPxSet, setStatPxSet] = useState(false);
+  const [statModeSet, setStatModeSet] = useState(false);
 
   // Parameters
   const [mode, setMode] = useState('pixel');
@@ -38,16 +44,56 @@ export function usePixelForge() {
   const [history, setHistory] = useState([]);
   const [toast, setToast] = useState({ text: '', show: false });
 
+  // Synchronous ref to prevent stale closures and race conditions
+  const stateRef = useRef({
+    mode: 'pixel',
+    pixelSize: 12,
+    colorDepth: 8,
+    contrast: 100,
+    brightness: 100,
+    saturation: 100,
+    gray: false,
+    scan: false,
+    vig: false,
+    auto: true,
+    activePaletteIndex: 0,
+    palettes: PALETTES,
+    downloadFmt: 'png',
+    fileName: 'image',
+  });
+
+  // Keep stateRef in sync
+  stateRef.current = {
+    mode,
+    pixelSize,
+    colorDepth,
+    contrast,
+    brightness,
+    saturation,
+    gray,
+    scan,
+    vig,
+    auto,
+    activePaletteIndex,
+    palettes,
+    downloadFmt,
+    fileName,
+  };
+
   // Fetch presets from backend if available on mount
   useEffect(() => {
     let isMounted = true;
     apiService.getPresets().then((serverPresets) => {
       if (isMounted && serverPresets && serverPresets.length > 0) {
         setPalettes(serverPresets);
+        stateRef.current.palettes = serverPresets;
       }
     });
     return () => {
       isMounted = false;
+      if (applyTimeoutRef.current) clearTimeout(applyTimeoutRef.current);
+      if (dbPersistTimerRef.current) clearTimeout(dbPersistTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -59,87 +105,102 @@ export function usePixelForge() {
     }, 2500);
   }, []);
 
+  // Debounced backend history persistence (prevents 429 rate limit DOS when dragging sliders)
+  const persistHistoryToBackend = useCallback((itemData, immediate = false) => {
+    if (dbPersistTimerRef.current) {
+      clearTimeout(dbPersistTimerRef.current);
+      dbPersistTimerRef.current = null;
+    }
+
+    const executeSave = () => {
+      apiService.saveHistoryItem(itemData).catch(() => {});
+    };
+
+    if (immediate) {
+      executeSave();
+    } else {
+      dbPersistTimerRef.current = setTimeout(executeSave, 500);
+    }
+  }, []);
+
   const renderEffect = useCallback(
-    (currentSettings) => {
+    (immediatePersist = false) => {
       const canvas = canvasRef.current;
       const img = imgRef.current;
       if (!canvas || !img) return;
 
+      const current = stateRef.current;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       canvas.width = img.width;
       canvas.height = img.height;
 
+      const activePalette = current.palettes[current.activePaletteIndex];
       const stateForEffect = {
         img,
-        mode: currentSettings?.mode ?? mode,
-        pixelSize: currentSettings?.pixelSize ?? pixelSize,
-        colorDepth: currentSettings?.colorDepth ?? colorDepth,
-        contrast: currentSettings?.contrast ?? contrast,
-        brightness: currentSettings?.brightness ?? brightness,
-        saturation: currentSettings?.saturation ?? saturation,
-        palette: (currentSettings?.palettes ?? palettes)[currentSettings?.activePaletteIndex ?? activePaletteIndex]?.colors,
-        gray: currentSettings?.gray ?? gray,
-        scan: currentSettings?.scan ?? scan,
-        vig: currentSettings?.vig ?? vig,
+        mode: current.mode,
+        pixelSize: current.pixelSize,
+        colorDepth: current.colorDepth,
+        contrast: current.contrast,
+        brightness: current.brightness,
+        saturation: current.saturation,
+        palette: activePalette?.colors || null,
+        gray: current.gray,
+        scan: current.scan,
+        vig: current.vig,
       };
 
       runEffect(ctx, canvas, stateForEffect);
 
-      // Save history entry (max 8)
+      // Save history thumbnail in client memory (max 8, matching original app)
       try {
         const thumbSrc = canvas.toDataURL('image/jpeg', 0.4);
         const newEntry = {
           id: Date.now() + Math.random(),
           src: thumbSrc,
-          mode: (currentSettings?.mode ?? mode).toUpperCase(),
+          mode: current.mode.toUpperCase(),
         };
 
         setHistory((prev) => [newEntry, ...prev.slice(0, 7)]);
 
-        // Optionally persist to backend
-        apiService.saveHistoryItem({
-          fileName,
-          mode: stateForEffect.mode,
-          pixelSize: stateForEffect.pixelSize,
-          colorDepth: stateForEffect.colorDepth,
-          contrast: stateForEffect.contrast,
-          brightness: stateForEffect.brightness,
-          saturation: stateForEffect.saturation,
-          palette: (currentSettings?.palettes ?? palettes)[currentSettings?.activePaletteIndex ?? activePaletteIndex]?.name || 'Custom',
-          gray: stateForEffect.gray,
-          scan: stateForEffect.scan,
-          vig: stateForEffect.vig,
-          format: downloadFmt,
-          thumbnail: thumbSrc,
-        });
+        // Persist conversion record to backend (debounced during sliders, immediate on action)
+        persistHistoryToBackend(
+          {
+            fileName: current.fileName,
+            mode: current.mode,
+            pixelSize: current.pixelSize,
+            colorDepth: current.colorDepth,
+            contrast: current.contrast,
+            brightness: current.brightness,
+            saturation: current.saturation,
+            palette: activePalette?.name || 'Custom',
+            gray: current.gray,
+            scan: current.scan,
+            vig: current.vig,
+            format: current.downloadFmt,
+            thumbnail: thumbSrc,
+          },
+          immediatePersist
+        );
       } catch {
-        // history save failure ignored
+        // Thumbnail generation failure ignored
       }
     },
-    [
-      mode,
-      pixelSize,
-      colorDepth,
-      contrast,
-      brightness,
-      saturation,
-      palettes,
-      activePaletteIndex,
-      gray,
-      scan,
-      vig,
-      fileName,
-      downloadFmt,
-    ]
+    [persistHistoryToBackend]
   );
 
   const triggerApply = useCallback(
-    (overrideSettings) => {
+    (immediatePersist = false) => {
       if (!imgRef.current) return;
       setIsLoading(true);
 
-      setTimeout(() => {
-        renderEffect(overrideSettings);
+      if (applyTimeoutRef.current) {
+        clearTimeout(applyTimeoutRef.current);
+      }
+
+      applyTimeoutRef.current = setTimeout(() => {
+        renderEffect(immediatePersist);
+        setStatPxSet(true);
+        setStatModeSet(true);
         setIsLoading(false);
       }, 50);
     },
@@ -154,7 +215,10 @@ export function usePixelForge() {
         return;
       }
 
-      setFileName(file.name.replace(/\.[^/.]+$/, ''));
+      const strippedName = file.name.replace(/\.[^/.]+$/, '');
+      setFileName(strippedName);
+      stateRef.current.fileName = strippedName;
+
       const reader = new FileReader();
 
       reader.onload = (ev) => {
@@ -163,6 +227,8 @@ export function usePixelForge() {
           imgRef.current = img;
           setHasImage(true);
           setDimensions({ width: img.width, height: img.height });
+          setStatPxSet(true);
+          setStatModeSet(true);
 
           const canvas = canvasRef.current;
           if (canvas) {
@@ -175,9 +241,9 @@ export function usePixelForge() {
 
           showToast('IMAGE LOADED ✓');
 
-          if (auto) {
+          if (stateRef.current.auto) {
             setTimeout(() => {
-              triggerApply();
+              triggerApply(true);
             }, 60);
           }
         };
@@ -186,7 +252,7 @@ export function usePixelForge() {
 
       reader.readAsDataURL(file);
     },
-    [auto, showToast, triggerApply]
+    [showToast, triggerApply]
   );
 
   const handleDownload = useCallback(() => {
@@ -196,14 +262,35 @@ export function usePixelForge() {
     }
 
     const canvas = canvasRef.current;
-    const fmt = downloadFmt;
+    const current = stateRef.current;
+    const fmt = current.downloadFmt;
     const link = document.createElement('a');
-    link.download = `pixelforge-${mode}-${Date.now()}.${fmt}`;
+    link.download = `pixelforge-${current.mode}-${Date.now()}.${fmt}`;
     link.href = canvas.toDataURL(`image/${fmt}`, fmt === 'jpeg' ? 0.92 : 1);
     link.click();
 
     showToast(`SAVED AS ${fmt.toUpperCase()} ✓`);
-  }, [downloadFmt, mode, showToast]);
+
+    // Persist finalized export record to backend immediately
+    persistHistoryToBackend(
+      {
+        fileName: current.fileName,
+        mode: current.mode,
+        pixelSize: current.pixelSize,
+        colorDepth: current.colorDepth,
+        contrast: current.contrast,
+        brightness: current.brightness,
+        saturation: current.saturation,
+        palette: current.palettes[current.activePaletteIndex]?.name || 'Custom',
+        gray: current.gray,
+        scan: current.scan,
+        vig: current.vig,
+        format: fmt,
+        thumbnail: canvas.toDataURL('image/jpeg', 0.4),
+      },
+      true
+    );
+  }, [showToast, persistHistoryToBackend]);
 
   const handleReset = useCallback(() => {
     const canvas = canvasRef.current;
@@ -232,103 +319,117 @@ export function usePixelForge() {
     tmp.src = entry.src;
   }, []);
 
-  // Handlers that respect auto-apply
+  // Controls handlers
   const handleModeChange = useCallback(
     (newMode) => {
       setMode(newMode);
-      if (auto && imgRef.current) {
-        triggerApply({ mode: newMode });
+      setStatModeSet(true);
+      stateRef.current.mode = newMode;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handlePixelSizeChange = useCallback(
     (val) => {
       setPixelSize(val);
-      if (auto && imgRef.current) {
-        triggerApply({ pixelSize: val });
+      setStatPxSet(true);
+      stateRef.current.pixelSize = val;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handleColorDepthChange = useCallback(
     (val) => {
       setColorDepth(val);
-      if (auto && imgRef.current) {
-        triggerApply({ colorDepth: val });
+      stateRef.current.colorDepth = val;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handleContrastChange = useCallback(
     (val) => {
       setContrast(val);
-      if (auto && imgRef.current) {
-        triggerApply({ contrast: val });
+      stateRef.current.contrast = val;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handleBrightnessChange = useCallback(
     (val) => {
       setBrightness(val);
-      if (auto && imgRef.current) {
-        triggerApply({ brightness: val });
+      stateRef.current.brightness = val;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handleSaturationChange = useCallback(
     (val) => {
       setSaturation(val);
-      if (auto && imgRef.current) {
-        triggerApply({ saturation: val });
+      stateRef.current.saturation = val;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handlePaletteSelect = useCallback(
     (index) => {
       setActivePaletteIndex(index);
-      if (auto && imgRef.current) {
-        triggerApply({ activePaletteIndex: index });
+      stateRef.current.activePaletteIndex = index;
+      if (stateRef.current.auto && imgRef.current) {
+        triggerApply();
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
 
   const handleToggle = useCallback(
     (key) => {
       if (key === 'gray') {
-        setGray((prev) => {
-          const next = !prev;
-          if (auto && imgRef.current) triggerApply({ gray: next });
-          return next;
-        });
+        const next = !stateRef.current.gray;
+        stateRef.current.gray = next;
+        setGray(next);
+        if (stateRef.current.auto && imgRef.current) triggerApply();
       } else if (key === 'scan') {
-        setScan((prev) => {
-          const next = !prev;
-          if (auto && imgRef.current) triggerApply({ scan: next });
-          return next;
-        });
+        const next = !stateRef.current.scan;
+        stateRef.current.scan = next;
+        setScan(next);
+        if (stateRef.current.auto && imgRef.current) triggerApply();
       } else if (key === 'vig') {
-        setVig((prev) => {
-          const next = !prev;
-          if (auto && imgRef.current) triggerApply({ vig: next });
-          return next;
-        });
+        const next = !stateRef.current.vig;
+        stateRef.current.vig = next;
+        setVig(next);
+        if (stateRef.current.auto && imgRef.current) triggerApply();
       } else if (key === 'auto') {
-        setAuto((prev) => !prev);
+        const next = !stateRef.current.auto;
+        stateRef.current.auto = next;
+        setAuto(next);
       }
     },
-    [auto, triggerApply]
+    [triggerApply]
   );
+
+  // Derived stats matching original behavior
+  const activePaletteName = palettes[activePaletteIndex]?.name || 'GAMEBOY';
+  const statPal = activePaletteName.toUpperCase();
+  const statPx = statPxSet || hasImage ? `${pixelSize}px` : '—';
+  const statMode = statModeSet || hasImage ? mode.toUpperCase() : '—';
 
   return {
     canvasRef,
@@ -350,8 +451,11 @@ export function usePixelForge() {
     history,
     isLoading,
     toast,
+    statPal,
+    statPx,
+    statMode,
     loadFile,
-    triggerApply: () => triggerApply(),
+    triggerApply: () => triggerApply(true),
     handleDownload,
     handleReset,
     loadHistoryThumb,
@@ -363,6 +467,9 @@ export function usePixelForge() {
     handleSaturationChange,
     handlePaletteSelect,
     handleToggle,
-    setDownloadFmt,
+    setDownloadFmt: (fmt) => {
+      setDownloadFmt(fmt);
+      stateRef.current.downloadFmt = fmt;
+    },
   };
 }

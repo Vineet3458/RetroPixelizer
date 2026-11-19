@@ -3,6 +3,14 @@ import { config } from './env.js';
 
 let isConnected = false;
 
+function sanitizeErrorMessage(msg) {
+  if (!msg) return 'Unknown error';
+  // Redact any mongodb:// or mongodb+srv:// connection strings and password patterns
+  return msg
+    .replace(/mongodb(\+srv)?:\/\/[^\s]+/gi, '[REDACTED_URI]')
+    .replace(/(password|pass|pwd)=[^&\s]+/gi, '$1=[REDACTED]');
+}
+
 export async function connectDB() {
   const uri = config.mongoUri;
 
@@ -28,7 +36,7 @@ export async function connectDB() {
     console.error('  2. Atlas Network Access does not include your current IP address (add 0.0.0.0/0 or current IP in Atlas).');
     console.error('  3. Special characters in the database password must be URL-encoded (e.g., %40 for @).');
     console.error('  4. Missing database name in the connection string.');
-    console.error(`  Error message: ${error.message}`);
+    console.error(`  Sanitized error details: ${sanitizeErrorMessage(error.message)}`);
     return false;
   }
 }
@@ -36,3 +44,5 @@ export async function connectDB() {
 export function isDbConnected() {
   return isConnected && mongoose.connection.readyState === 1;
 }
+
+export { sanitizeErrorMessage };

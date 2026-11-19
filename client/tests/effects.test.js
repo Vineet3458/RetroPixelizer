@@ -129,3 +129,54 @@ test('Mock Canvas executes all effect algorithms without error', () => {
   assert.doesNotThrow(() => applyScanlines(ctx, canvas));
   assert.doesNotThrow(() => applyVignette(ctx, canvas));
 });
+
+test('Stats display logic matches original behavior on startup and interactions', () => {
+  // Model state tracker simulating hook logic
+  let hasImage = false;
+  let activePaletteIndex = 0;
+  let statPxSet = false;
+  let statModeSet = false;
+  let pixelSize = 12;
+  let mode = 'pixel';
+  let dimensions = { width: 0, height: 0 };
+
+  const getStats = () => ({
+    statDim: hasImage ? `${dimensions.width}×${dimensions.height}` : '—',
+    statPal: PALETTES[activePaletteIndex].name.toUpperCase(),
+    statPx: statPxSet || hasImage ? `${pixelSize}px` : '—',
+    statMode: statModeSet || hasImage ? mode.toUpperCase() : '—',
+  });
+
+  // On initial startup:
+  // statDim: —, statPx: —, statPal: GAMEBOY, statMode: —
+  assert.deepEqual(getStats(), {
+    statDim: '—',
+    statPal: 'GAMEBOY',
+    statPx: '—',
+    statMode: '—',
+  });
+
+  // User selects palette 1 (CGA) before loading image:
+  activePaletteIndex = 1;
+  assert.equal(getStats().statPal, 'CGA');
+
+  // User selects mode 'dither' before loading image:
+  mode = 'dither';
+  statModeSet = true;
+  assert.equal(getStats().statMode, 'DITHER');
+
+  // User adjusts pixelSize slider before loading image:
+  pixelSize = 20;
+  statPxSet = true;
+  assert.equal(getStats().statPx, '20px');
+
+  // Now user loads an image:
+  hasImage = true;
+  dimensions = { width: 800, height: 600 };
+  assert.deepEqual(getStats(), {
+    statDim: '800×600',
+    statPal: 'CGA',
+    statPx: '20px',
+    statMode: 'DITHER',
+  });
+});

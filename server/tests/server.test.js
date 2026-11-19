@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/app.js';
-import { connectDB } from '../src/config/database.js';
-import { DEFAULT_PALETTES } from '../src/services/presetService.js';
+import { connectDB, sanitizeErrorMessage } from '../src/config/database.js';
 
 let server;
 let baseUrl;
@@ -60,6 +59,7 @@ test('POST & GET /api/history manages conversion history items correctly', async
     pixelSize: 16,
     palette: 'GameBoy',
     format: 'png',
+    thumbnail: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   };
 
   const postRes = await fetch(`${baseUrl}/api/history`, {
@@ -87,6 +87,58 @@ test('POST & GET /api/history manages conversion history items correctly', async
   const getAfterDel = await fetch(`${baseUrl}/api/history`);
   const getAfterDelJson = await getAfterDel.json();
   assert.equal(getAfterDelJson.data.length, 0);
+});
+
+test('POST /api/history validates inputs and rejects malformed payloads with 400', async () => {
+  // Invalid mode
+  const badModeRes = await fetch(`${baseUrl}/api/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'invalid_super_mode' }),
+  });
+  assert.equal(badModeRes.status, 400);
+  const badModeJson = await badModeRes.json();
+  assert.equal(badModeJson.success, false);
+
+  // Out of bounds pixelSize
+  const badPxRes = await fetch(`${baseUrl}/api/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'pixel', pixelSize: 999 }),
+  });
+  assert.equal(badPxRes.status, 400);
+
+  // Invalid format
+  const badFmtRes = await fetch(`${baseUrl}/api/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'pixel', format: 'exe' }),
+  });
+  assert.equal(badFmtRes.status, 400);
+
+  // Malformed thumbnail (not a data URL)
+  const badThumbRes = await fetch(`${baseUrl}/api/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'pixel', thumbnail: 'malicious_non_data_url' }),
+  });
+  assert.equal(badThumbRes.status, 400);
+});
+
+test('CORS headers allow localhost dev origins dynamically', async () => {
+  const res = await fetch(`${baseUrl}/api/health`, {
+    headers: { Origin: 'http://localhost:5174' },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5174');
+});
+
+test('Database secret sanitization redacts URIs and cleartext passwords', () => {
+  const sensitiveError = 'failed to connect: mongodb+srv://adminUser:MyP@ssw0rd!@cluster0.mongodb.net/test?retryWrites=true';
+  const sanitized = sanitizeErrorMessage(sensitiveError);
+  assert.ok(!sanitized.includes('mongodb+srv://'));
+  assert.ok(!sanitized.includes('MyP@ssw0rd!'));
+  assert.ok(sanitized.includes('[REDACTED_URI]'));
 });
 
 test('GET unknown route returns 404 with generic JSON error', async () => {

@@ -4,9 +4,9 @@ export function CanvasPanel({
   canvasRef,
   hasImage,
   dimensions,
-  pixelSize,
-  activePaletteName,
-  mode,
+  statPx,
+  statPal,
+  statMode,
   isLoading,
 }) {
   return (
@@ -40,19 +40,19 @@ export function CanvasPanel({
         <div className="stat">
           PIXEL SIZE
           <span className="stat-val" id="statPx">
-            {hasImage ? `${pixelSize}px` : '—'}
+            {statPx}
           </span>
         </div>
         <div className="stat">
           PALETTE
           <span className="stat-val" id="statPal">
-            {hasImage ? activePaletteName.toUpperCase() : '—'}
+            {statPal}
           </span>
         </div>
         <div className="stat">
           MODE
           <span className="stat-val" id="statMode">
-            {hasImage ? mode.toUpperCase() : '—'}
+            {statMode}
           </span>
         </div>
       </div>

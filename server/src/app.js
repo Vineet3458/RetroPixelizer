@@ -15,12 +15,34 @@ const app = express();
 // Security headers
 app.use(helmet());
 
-// CORS configuration restricted to client origin
+// Allowed origins resolution
+const configuredOrigins = config.clientUrl
+  ? config.clientUrl.split(',').map((url) => url.trim().replace(/\/$/, ''))
+  : ['http://localhost:5173'];
+
 app.use(
   cors({
-    origin: config.clientUrl,
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    origin: (origin, callback) => {
+      // Allow server-to-server or curl requests with no origin
+      if (!origin) return callback(null, true);
+
+      const normalizedOrigin = origin.replace(/\/$/, '');
+      const isConfigured = configuredOrigins.includes(normalizedOrigin);
+      const isDevLocalhost =
+        config.env === 'development' &&
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalizedOrigin);
+
+      if (isConfigured || isDevLocalhost) {
+        callback(null, true);
+      } else {
+        const corsError = new Error(`Origin ${origin} not allowed by CORS`);
+        corsError.statusCode = 403;
+        callback(corsError);
+      }
+    },
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
   })
 );
 

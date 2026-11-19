@@ -32,6 +32,9 @@ export function Home() {
     history,
     isLoading,
     toast,
+    statPal,
+    statPx,
+    statMode,
     loadFile,
     triggerApply,
     handleDownload,
@@ -48,8 +51,6 @@ export function Home() {
     setDownloadFmt,
   } = usePixelForge();
 
-  const activePaletteName = palettes[activePaletteIndex]?.name || 'Custom';
-
   return (
     <>
       <div className="wrapper">
@@ -63,9 +64,9 @@ export function Home() {
               canvasRef={canvasRef}
               hasImage={hasImage}
               dimensions={dimensions}
-              pixelSize={pixelSize}
-              activePaletteName={activePaletteName}
-              mode={mode}
+              statPx={statPx}
+              statPal={statPal}
+              statMode={statMode}
               isLoading={isLoading}
             />
             <HistoryPanel history={history} onSelectThumb={loadHistoryThumb} />

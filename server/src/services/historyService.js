@@ -19,7 +19,19 @@ export async function recordHistory(data) {
 
   const inMemItem = {
     _id: String(Date.now()),
-    ...data,
+    fileName: data.fileName || 'image',
+    mode: data.mode || 'pixel',
+    pixelSize: Number(data.pixelSize ?? 12),
+    colorDepth: Number(data.colorDepth ?? 8),
+    contrast: Number(data.contrast ?? 100),
+    brightness: Number(data.brightness ?? 100),
+    saturation: Number(data.saturation ?? 100),
+    palette: data.palette || 'GameBoy',
+    gray: Boolean(data.gray),
+    scan: Boolean(data.scan),
+    vig: Boolean(data.vig),
+    format: data.format || 'png',
+    thumbnail: data.thumbnail || null,
     createdAt: new Date(),
   };
   memoryHistory.push(inMemItem);
