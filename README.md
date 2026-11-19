@@ -78,7 +78,7 @@ RetroPixelizer/
 │   │   ├── middleware/         # Security & operational middleware
 │   │   │   ├── errorHandler.js
 │   │   │   ├── rateLimiter.js
-│   │   │   └── upload.js
+│   │   │   └── validateHistory.js
 │   │   ├── models/             # Mongoose schemas
 │   │   │   ├── History.js
 │   │   │   └── Preset.js
