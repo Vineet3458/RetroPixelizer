@@ -1,0 +1,25 @@
+{
+  "name": "retropixelizer-client",
+  "version": "1.0.0",
+  "description": "RetroPixelizer Frontend React App",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint src",
+    "test": "node --test tests/effects.test.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.18.0",
+    "prettier": "^3.4.2",
+    "vite": "^6.0.7"
+  }
+}
