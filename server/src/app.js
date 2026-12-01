@@ -18,7 +18,7 @@ app.use(helmet());
 // Allowed origins resolution
 const configuredOrigins = config.clientUrl
   ? config.clientUrl.split(',').map((url) => url.trim().replace(/\/$/, ''))
-  : ['http://localhost:5173'];
+  : ['http://localhost:5173', 'https://retro-pixelizer.vercel.app/'];
 
 app.use(
   cors({
