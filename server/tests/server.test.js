@@ -20,6 +20,15 @@ test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
+test('GET / returns API status and endpoint links', async () => {
+  const res = await fetch(`${baseUrl}/`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.success, true);
+  assert.equal(data.message, 'RetroPixelizer API is running');
+  assert.equal(data.endpoints.health, '/api/health');
+});
+
 test('GET /api/health returns 200 with status ok and database status', async () => {
   const res = await fetch(`${baseUrl}/api/health`);
   assert.equal(res.status, 200);

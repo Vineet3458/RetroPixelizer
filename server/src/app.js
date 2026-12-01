@@ -55,6 +55,18 @@ if (config.env !== 'test') {
 app.use(express.json({ limit: `${config.maxFileSizeMb}mb` }));
 app.use(express.urlencoded({ extended: true, limit: `${config.maxFileSizeMb}mb` }));
 
+app.get('/', (_req, res) => {
+  res.json({
+    success: true,
+    message: 'RetroPixelizer API is running',
+    endpoints: {
+      health: '/api/health',
+      history: '/api/history',
+      presets: '/api/presets',
+    },
+  });
+});
+
 // Rate limiting for API endpoints
 app.use('/api', apiLimiter);
 
